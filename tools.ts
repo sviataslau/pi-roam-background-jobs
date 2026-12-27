@@ -8,6 +8,7 @@ import { conversationKey } from "@earendil-works/pi-roam/v1/harness";
 import { defineTool } from "@earendil-works/pi-roam/v1/worker/harness";
 import { type Job, JobsDoc, type JobsState } from "./contract.ts";
 import { type Harness, look, runAt } from "./machine.ts";
+import { publish } from "./publish.ts";
 import { durationText, parseStart, REMOVE_SCRIPT, START_SCRIPT, STOP_SCRIPT } from "./remote.ts";
 
 /** What the agents are told about the tools, in every request. */
@@ -102,6 +103,11 @@ async function refreshed(harness: Harness, api: Api, context: never, job: Job, r
 	);
 }
 
+/** Tells the board the conversation's jobs as they stand now. */
+async function tell(api: Api, context: never): Promise<void> {
+	await publish(await api.snapshot(JobsDoc, api.conversationId, context), api.conversationId, api.now(), context);
+}
+
 /** The job tools, over the session's harness and the watcher task. */
 export function jobTools(harness: Harness, watch: unknown) {
 	const start = defineTool({
@@ -176,6 +182,7 @@ export function jobTools(harness: Harness, watch: unknown) {
 			}, context);
 			await api.createTask(watch, { jobId: id }, { ownership: { kind: "conversation" }, background: true, key: `background-jobs:${id}` }, context);
 			for (const old of dropped) await runAt(harness, old.location, REMOVE_SCRIPT, { JOB_DIR: old.dir }, context);
+			await tell(api, context);
 
 			const also = notify === undefined ? "" : ` or prints a line matching ${JSON.stringify(notify)}`;
 			return answer(
@@ -300,6 +307,7 @@ export function jobTools(harness: Harness, watch: unknown) {
 				entry.status = "stopped";
 				entry.endedAt = now;
 			});
+			await tell(api, context);
 			const ran = await runAt(harness, job.location, STOP_SCRIPT, { JOB_PID: String(job.pid) }, context);
 			if (!ran.ok) return answer(`job_stop: marked ${id} stopped, but its machine could not be reached to stop it: ${ran.error}.`, { ok: false, id });
 			return answer(`Stopped ${id} after ${durationText(now - job.startedAt)}: ${job.command}`, { ok: true, id, status: "stopped" });
@@ -317,6 +325,7 @@ export function jobTools(harness: Harness, watch: unknown) {
 			const doc = await api.snapshot(JobsDoc, api.conversationId, context);
 			const jobs: Job[] = [];
 			for (const job of doc?.jobs ?? []) jobs.push(await refreshed(harness, api, context, job, false));
+			await tell(api, context);
 			if (jobs.length === 0) return answer("No background jobs in this conversation.", { ok: true, jobs: [] });
 			const now = api.now();
 			return answer(jobs.map((job) => line(job, now)).join("\n"), {

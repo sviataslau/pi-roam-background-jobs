@@ -9,16 +9,29 @@ import { defineTask, type TaskRuntime } from "@earendil-works/pi-roam/v1/worker"
 import { type Job, JobsDoc } from "./contract.ts";
 import { type Harness, look } from "./machine.ts";
 import { jobsPlugin, PLUGIN_NAME } from "./plugin.ts";
+import { publish } from "./publish.ts";
 import { durationText, matcher, pollDelay } from "./remote.ts";
 
 /** Most output text a wake message carries. */
 export const WAKE_TAIL_BYTES = 3000;
 
+/** How often a running job is told to the board again. */
+const TELL_EVERY_MS = 30_000;
+
 /** Looks that failed in a row (the machine unreachable) before the pause between looks grows to a minute. */
 const PATIENT_AFTER = 5;
 
 export type WatchInput = { jobId: string };
-export type WatchState = { phase: "watch"; offset: number; carry: string; failures: number; gone: number; held?: boolean };
+export type WatchState = {
+	phase: "watch";
+	offset: number;
+	carry: string;
+	failures: number;
+	gone: number;
+	held?: boolean;
+	/** When the board was last told of this job. */
+	toldAt?: number;
+};
 
 type Runtime = TaskRuntime<WatchInput, WatchState, null, object>;
 
@@ -101,12 +114,18 @@ export function watchTask(harness: Harness) {
 					await done(runtime, context);
 					return;
 				}
+				// The board hears of a running job twice a minute, so a restarted server shows it again.
+				let toldAt = state.toldAt ?? 0;
+				if (now - toldAt > TELL_EVERY_MS) {
+					await publish(doc, runtime.conversationId, now, context);
+					toldAt = now;
+				}
 				const seen = await look(harness, job, { offset: state.offset }, context as never);
 				if (!seen.ok) {
 					// The machine can't be reached now: keep watching, more patiently, for as long as it takes.
 					const failures = state.failures + 1;
 					const pause = failures > PATIENT_AFTER ? 60_000 : pollDelay(now - job.startedAt);
-					await runtime.sleepUntil(now + pause, { ...state, failures }, context);
+					await runtime.sleepUntil(now + pause, { ...state, failures, toldAt }, context);
 					return;
 				}
 				const { snapshot } = seen;
@@ -128,7 +147,7 @@ export function watchTask(harness: Harness) {
 					// The last, unfinished line is matched again with what follows it.
 					carry = text.slice(Math.max(text.lastIndexOf("\n") + 1, text.length - 4096));
 				}
-				const next = { phase: "watch" as const, offset: snapshot.next, carry, failures: 0, gone: 0 };
+				const next = { phase: "watch" as const, offset: snapshot.next, carry, failures: 0, gone: 0, toldAt };
 				// More output than one look reads: catch up before deciding anything.
 				if (snapshot.next < snapshot.size) {
 					await runtime.sleepUntil(now, next, context);
@@ -155,6 +174,7 @@ export function watchTask(harness: Harness) {
 					// A copy that outlives the commit, its nested values too.
 					ended = JSON.parse(JSON.stringify(found)) as Job;
 				}, context);
+				await publish(await runtime.snapshot(JobsDoc, runtime.conversationId, context), runtime.conversationId, now, context);
 				if (ended !== undefined && ended.status !== "stopped" && ended.reported !== true) {
 					if ((ended.waitingUntil ?? 0) > now) {
 						await runtime.sleepUntil(now + 500, { ...next, held: true }, context);

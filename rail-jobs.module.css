@@ -1,0 +1,122 @@
+/* A session's jobs under its row in the coding rail: a short tree hanging off the session's name, one line per job
+   with a mark, the job's name and its time or result. Colours and type are Pi's own tokens, so a theme carries over. */
+.list {
+	position: relative;
+	display: flex;
+	flex-direction: column;
+	margin: 2px 0 6px;
+	padding-inline: 22px 4px;
+}
+
+/* The tree's trunk, from under the session's name to the last job. */
+.list::before {
+	content: "";
+	position: absolute;
+	inset-block: 0 11px;
+	inset-inline-start: 13px;
+	width: 1px;
+	background: var(--semantic-color-border-secondary, currentColor);
+	opacity: 0.9;
+}
+
+.job {
+	position: relative;
+	display: flex;
+	align-items: center;
+	gap: 7px;
+	min-width: 0;
+	height: 22px;
+	padding-inline: 6px 8px;
+	border-radius: 6px;
+	color: var(--semantic-color-text-secondary, inherit);
+	font-size: 12px;
+	line-height: 1;
+}
+
+/* A job's branch off the trunk. */
+.job::before {
+	content: "";
+	position: absolute;
+	inset-inline-start: -9px;
+	top: 50%;
+	width: 8px;
+	height: 1px;
+	background: var(--semantic-color-border-secondary, currentColor);
+	opacity: 0.9;
+}
+
+.job:hover {
+	background: var(--semantic-color-background-fill-secondary, transparent);
+}
+
+.mark {
+	flex: none;
+	display: grid;
+	place-items: center;
+	width: 12px;
+	height: 12px;
+}
+
+.mark svg {
+	width: 12px;
+	height: 12px;
+}
+
+.name {
+	flex: 1;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.state {
+	flex: none;
+	font-family: var(--primitive-font-family-mono, ui-monospace, monospace);
+	font-size: 10.5px;
+	font-variant-numeric: tabular-nums;
+	letter-spacing: 0.01em;
+	opacity: 0.85;
+}
+
+.running {
+	color: var(--semantic-color-text-primary, inherit);
+}
+
+.running .mark {
+	color: var(--semantic-color-background-fill-primary, currentColor);
+}
+
+.running .mark svg {
+	animation: job-turn 0.9s linear infinite;
+}
+
+.ok .mark,
+.ok .state {
+	color: var(--semantic-color-text-positive, #2f9e44);
+}
+
+.failed .mark,
+.failed .state {
+	color: var(--semantic-color-text-negative, #e03131);
+}
+
+.failed .state {
+	opacity: 1;
+}
+
+.stopped {
+	opacity: 0.6;
+}
+
+@keyframes job-turn {
+	to {
+		transform: rotate(360deg);
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.running .mark svg {
+		animation: none;
+	}
+}

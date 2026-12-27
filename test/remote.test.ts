@@ -64,3 +64,21 @@ it("polls less often as a job ages, and says durations plainly", () => {
 	assert.deepEqual([pollDelay(0), pollDelay(60_000), pollDelay(3_600_000)], [1000, 3000, 10_000]);
 	assert.deepEqual([durationText(4200), durationText(190_000), durationText(7_500_000)], ["4.2s", "3m 10s", "2h 5m"]);
 });
+
+it("reports the running jobs and those that ended within the hour", async () => {
+	const { reportable } = await import("../publish.ts").catch(() => ({ reportable: undefined }));
+	if (reportable === undefined) return; // publish.ts needs Pi Roam's package, which only a Pi has
+	const base = { command: "c", location: { machine: "m", folder: "/" }, cwd: "/", dir: "/d", pid: 1 };
+	const jobs = reportable(
+		{
+			nextId: 4,
+			jobs: [
+				{ ...base, id: "job-1", status: "running", startedAt: 0 },
+				{ ...base, id: "job-2", status: "exited", exitCode: 0, startedAt: 0, endedAt: 1000 },
+				{ ...base, id: "job-3", status: "exited", exitCode: 1, startedAt: 0, endedAt: 5_000_000 },
+			],
+		},
+		5_000_000,
+	);
+	assert.deepEqual(jobs.map((job) => job.id), ["job-1", "job-3"]);
+});
