@@ -1,0 +1,16 @@
+README.md
+  h_762bde9ac4abd2 33
+rail-jobs.tsx
+  h_762bde9ac4abd2 2,15
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "1ce5a3c7804eb2a9444fe13e71cc871ede5e4093",
+  "prompts": {},
+  "humans": {
+    "h_762bde9ac4abd2": {
+      "author": "sviataslau <610607+sviataslau@users.noreply.github.com>"
+    }
+  }
+}
