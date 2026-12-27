@@ -1,0 +1,34 @@
+CHANGELOG.md
+  h_762bde9ac4abd2 5
+README.md
+  h_762bde9ac4abd2 28-35
+board.ts
+  h_762bde9ac4abd2 1-55
+publish.ts
+  h_762bde9ac4abd2 1-38
+rail-jobs.module.css
+  h_762bde9ac4abd2 1-122
+rail-jobs.tsx
+  h_762bde9ac4abd2 1-164
+server.ts
+  h_762bde9ac4abd2 1-53
+test/remote.test.ts
+  h_762bde9ac4abd2 67-84
+tools.ts
+  h_762bde9ac4abd2 11,106-110,185,310,328
+watch-task.ts
+  h_762bde9ac4abd2 12,18-20,25-34,117-122,128,150,177
+web.tsx
+  h_762bde9ac4abd2 1-10
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "934e87c4deffe1fbaf7b229ce1f9be1089903e48",
+  "prompts": {},
+  "humans": {
+    "h_762bde9ac4abd2": {
+      "author": "sviataslau <610607+sviataslau@users.noreply.github.com>"
+    }
+  }
+}
