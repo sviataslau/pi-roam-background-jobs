@@ -30,7 +30,7 @@ turn, and is woken with the result when the command exits. No call waits, so not
 ![A session's jobs under its row in the rail: one running, one done, two failed](docs/rail.png)
 
 A session's jobs are listed under its row in the left rail: a running job with its time so far, an ended one with how
-long it took or its exit code. A finished job leaves the list after two minutes, a failed one after ten, a stopped one
+long it took or its exit code. A finished job leaves the list after two minutes, a failed one after three, a stopped one
 after one. Only the Pi's owners see the list, and only for sessions whose row the rail shows.
 
 ## Requirements

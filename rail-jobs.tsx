@@ -1,5 +1,5 @@
 // The jobs in the coding rail, a list under each session's row: the running ones, and for a short while those that
-// just ended (a success two minutes, a failure ten). The rail has no place of its own under a row, so each list is drawn into an element this component adds
+// just ended (a success two minutes, a failure three). The rail has no place of its own under a row, so each list is drawn into an element this component adds
 // to the row's item (found by the rail's own `data-coding-item`); a session whose row isn't shown has no list.
 
 import { useHeld } from "@earendil-works/pi-roam/v1/web";
@@ -12,7 +12,7 @@ import { durationText } from "./remote.ts";
 const ROWS = ["rows"] as const;
 
 /** How long an ended job stays in the list: a failure longest, since it is the one to notice. */
-const SHOWN_AFTER_END_MS = { exited: 2 * 60_000, failed: 10 * 60_000, stopped: 60_000 };
+const SHOWN_AFTER_END_MS = { exited: 2 * 60_000, failed: 3 * 60_000, stopped: 60_000 };
 
 /** How long `job`, ended, stays in the list. */
 function shownFor(job: JobRow): number {
