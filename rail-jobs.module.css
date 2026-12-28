@@ -1,11 +1,15 @@
 /* A session's jobs under its row in the coding rail: a short tree hanging off the session's name, one line per job
    with a mark, the job's name and its time or result. Colours and type are Pi's own tokens, so a theme carries over. */
 .list {
+	/* Where the session's name starts: the rail indents a row by its depth (`--rail-depth`, its block's), so the tree
+	   hangs off the name under a project too. */
+	--name-start: calc(var(--rail-row-start, 16px) + var(--rail-depth, 0) * var(--rail-step, 0px));
+
 	position: relative;
 	display: flex;
 	flex-direction: column;
 	margin: 2px 0 6px;
-	padding-inline: 22px 4px;
+	padding-inline: calc(var(--name-start) + 14px) 4px;
 }
 
 /* The tree's trunk, from under the session's name to the last job. */
@@ -13,7 +17,7 @@
 	content: "";
 	position: absolute;
 	inset-block: 0 11px;
-	inset-inline-start: 13px;
+	inset-inline-start: calc(var(--name-start) + 5px);
 	width: 1px;
 	background: var(--semantic-color-border-secondary, currentColor);
 	opacity: 0.9;

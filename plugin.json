@@ -1,7 +1,7 @@
 {
 	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
 	"name": "background.jobs",
-	"version": "0.1.0",
+	"version": "0.1.1",
 	"title": "Background jobs",
 	"description": "Long-running commands for the agents: started detached on the machine the session works on, with no time limit, and the agent is woken when one exits or its output matches a pattern.",
 	"icon": "terminal",
