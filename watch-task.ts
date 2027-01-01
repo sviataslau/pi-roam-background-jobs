@@ -167,7 +167,8 @@ export function watchTask(harness: Harness) {
 					const found = (await tx.doc(JobsDoc, runtime.conversationId)).jobs.find((entry) => entry.id === jobId);
 					if (found === undefined) return;
 					if (found.status === "running") {
-						found.status = snapshot.state === "exit" ? "exited" : "lost";
+						found.status =
+							snapshot.state === "exit" ? "exited" : snapshot.state === "stopped" ? "stopped" : "lost";
 						if (snapshot.exitCode !== undefined) found.exitCode = snapshot.exitCode;
 						found.endedAt = now;
 					}

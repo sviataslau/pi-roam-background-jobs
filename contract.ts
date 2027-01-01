@@ -15,9 +15,9 @@ export type Job = {
 	/** The location it started at: `{ machine, folder }`, as the harness gives it. */
 	location: { machine: string; folder: string };
 	cwd: string;
-	/** Its folder on the machine, holding `log`, `exit`, `pid` and `command`. */
+	/** Its folder on the machine, holding the log and lifecycle markers. */
 	dir: string;
-	/** The leader of its process group there. */
+	/** The POSIX process group leader or Windows supervisor. */
 	pid: number;
 	startedAt: number;
 	endedAt?: number;
@@ -26,7 +26,7 @@ export type Job = {
 	/** A pattern that wakes the agent once, when the output first matches it. */
 	notify?: string;
 	notified?: boolean;
-	/** Until then a job_wait call is waiting for it: the watcher holds its exit message, since the call may give the exit itself. */
+	/** Hold the exit message until then while job_wait or job_stop handles the outcome. */
 	waitingUntil?: number;
 	/** The exit was already given to the model by a tool: no wake message for it. */
 	reported?: boolean;

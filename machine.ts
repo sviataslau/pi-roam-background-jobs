@@ -2,7 +2,13 @@
 // job on an SSH host or a Radius machine is watched and stopped there, wherever the conversation works now.
 
 import type { OpenHarness } from "@earendil-works/pi-roam/v1/worker/harness";
-import { parseStatus, STATUS_SCRIPT, type JobSnapshot } from "./remote.ts";
+import { type JobSnapshot, parseStatus, READ_LOG, STATUS_SCRIPT } from "./remote.ts";
+import { WINDOWS_STATE } from "./windows.ts";
+
+/** A drive-rooted path or UNC share, not a drive-relative path like C:work. */
+function windowsPath(path: string): boolean {
+	return /^(?:[a-z]:[\\/]|\\\\[^\\/]+[\\/][^\\/]+)/i.test(path);
+}
 
 /** The harness as a part holds it: open once the session has one. */
 export type Harness = { readonly value: OpenHarness | undefined };
@@ -14,7 +20,7 @@ export const READ_BYTES = 64 * 1024;
 export async function runAt(
 	harness: Harness,
 	location: { machine: string; folder: string },
-	script: string,
+	script: string | { windows: string; posix: string },
 	vars: Record<string, string>,
 	context: never,
 ): Promise<{ ok: true; output: string; exitCode: number } | { ok: false; error: string }> {
@@ -23,9 +29,16 @@ export async function runAt(
 		if (open === undefined) return { ok: false, error: "the session's harness is not open yet" };
 		const env = await open.env(location as never, context);
 		if (env === undefined) return { ok: false, error: "the job's machine is not available to this session now" };
+		// Ask the selected environment, not the worker OS or the caller's cwd override.
+		const folder = await env.absolutePath(".", context);
+		if (!folder.ok) return { ok: false, error: folder.error.message };
+		const windows = windowsPath(folder.value);
+		if (vars.JOB_CWD !== undefined && !(windows ? windowsPath(vars.JOB_CWD) : vars.JOB_CWD.startsWith("/"))) {
+			return { ok: false, error: "cwd must be a full path on the job's machine" };
+		}
 		let output = "";
 		const result = await env.exec(
-			script,
+			typeof script === "string" ? script : windows ? script.windows : script.posix,
 			{
 				env: vars,
 				inheritEnv: true,
@@ -53,7 +66,13 @@ export async function look(
 	const vars: Record<string, string> = { JOB_DIR: job.dir, JOB_PID: String(job.pid), JOB_MAX: String(max) };
 	if ("latest" in piece) vars.JOB_LATEST = String(piece.latest);
 	else vars.JOB_OFFSET = String(piece.offset);
-	const ran = await runAt(harness, job.location, STATUS_SCRIPT, vars, context);
+	const ran = await runAt(
+		harness,
+		job.location,
+		{ windows: WINDOWS_STATE + READ_LOG, posix: STATUS_SCRIPT },
+		vars,
+		context,
+	);
 	if (!ran.ok) return ran;
 	const snapshot = parseStatus(ran.output);
 	if (snapshot === undefined) return { ok: false, error: "the job's machine answered nothing readable" };

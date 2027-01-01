@@ -1,5 +1,5 @@
 // What runs on the job's machine, as POSIX shell through the session's environment there, and how its answers are
-// read. Values reach a script as environment variables, never spliced into its text. A job is a process group of its
+// read. Values reach a script as environment variables, never spliced into its text. A POSIX job is a process group of its
 // own, so it outlives the command that started it and is stopped as one.
 
 /** Starts a job. Variables: JOB_TOKEN, JOB_ID, JOB_CMD, JOB_CWD. Prints `JOB <pid> <dir>`. */
@@ -30,10 +30,13 @@ printf 'JOB %s %s\\n' "$pid" "$dir"
  * Reads a job's state and a piece of its log. Variables: JOB_DIR, JOB_PID, JOB_MAX (most bytes), and JOB_OFFSET (from
  * this byte) or JOB_LATEST (the newest bytes). Prints `STATE`, `SIZE`, `FROM` and `READ` lines, `---`, then the bytes.
  */
-export const STATUS_SCRIPT = `
+const POSIX_STATE = `
 if [ -f "$JOB_DIR/exit" ]; then printf 'STATE exit %s\\n' "$(cat "$JOB_DIR/exit")"
 elif kill -0 "$JOB_PID" 2>/dev/null; then echo 'STATE running'
 else echo 'STATE gone'; fi
+`;
+
+export const READ_LOG = `
 size=$(wc -c < "$JOB_DIR/log" 2>/dev/null | tr -d ' ')
 size=\${size:-0}
 from=\${JOB_OFFSET:-0}
@@ -45,6 +48,8 @@ if [ "$read" -gt "$JOB_MAX" ]; then read=$JOB_MAX; fi
 printf 'SIZE %s\\nFROM %s\\nREAD %s\\n---\\n' "$size" "$from" "$read"
 if [ "$read" -gt 0 ]; then tail -c +"$((from + 1))" "$JOB_DIR/log" | head -c "$read"; fi
 `;
+
+export const STATUS_SCRIPT = POSIX_STATE + READ_LOG;
 
 /** Stops a job's process group: TERM, then KILL after two seconds. Variable: JOB_PID. */
 export const STOP_SCRIPT = `
@@ -73,7 +78,7 @@ export function parseStart(output: string): { pid: number; dir: string } | undef
 
 /** A job as its machine sees it now, with a piece of its log. */
 export type JobSnapshot = {
-	state: "running" | "gone" | "exit";
+	state: "running" | "gone" | "exit" | "stopped";
 	exitCode?: number;
 	/** The log's size in bytes. */
 	size: number;
@@ -88,7 +93,7 @@ export function parseStatus(output: string): JobSnapshot | undefined {
 	const cut = output.indexOf("\n---\n");
 	if (cut < 0) return undefined;
 	const head = output.slice(0, cut);
-	const state = /^STATE (running|gone|exit)(?: (-?\d+))?$/m.exec(head);
+	const state = /^STATE (running|gone|exit|stopped)(?: (-?\d+))?$/m.exec(head);
 	const size = /^SIZE (\d+)$/m.exec(head);
 	const from = /^FROM (\d+)$/m.exec(head);
 	const read = /^READ (\d+)$/m.exec(head);
