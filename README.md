@@ -10,7 +10,7 @@ turn, and is woken with the result when the command exits. No call waits, so not
   keeps running.
 - `job_output({ id, offset?, bytes?, filter? })`: reads the job's output, the newest bytes or from an offset.
 - `job_wait({ ids, mode?, timeout? })`: waits inside one call, for up to an hour, when the result is needed in the turn.
-- `job_stop({ id })`: stops the job and everything it started.
+- `job_stop({ id })`: stops the running job's process group (POSIX) or owned process tree (Windows).
 - `job_list()`: the conversation's jobs with their state.
 
 ## How it behaves
@@ -35,7 +35,18 @@ after one. Only the Pi's owners see the list, and only for sessions whose row th
 
 ## Requirements
 
-A POSIX shell on the job's machine. Commands run with `bash` where it is installed, else `sh`.
+- **POSIX:** a POSIX shell on the job's machine. Commands run with `bash` where it is installed, else `sh`.
+  Stop sends SIGTERM, then SIGKILL after two seconds.
+- **Windows:** Pi Roam's Git Bash shell, Windows PowerShell with `Add-Type` allowed, and support for nested
+  Windows Job Objects. Commands use Bash syntax. Use a native absolute `cwd`, for example `C:\Build Area\app`.
+  If the supervisor cannot own the process tree, startup fails rather than falling back to killing by PID.
+
+The target machine determines the path rules, not the OS running the plugin. On Windows a detached PowerShell
+supervisor owns a private Job Object and admits Bash before giving it the command. This lets the command survive
+worker and server restarts without relying on an open process connection. If Bash exits first, the job stays
+running and stoppable until its children finish, then reports Bash's exit code. Stop is forceful: the supervisor
+confirms that the Job Object is empty before reporting success. If confirmation fails, check `job_list` and
+`job_output`; a lost supervisor does not prove that its children stopped.
 
 ## Test
 

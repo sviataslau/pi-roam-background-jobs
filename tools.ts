@@ -10,6 +10,7 @@ import { type Job, JobsDoc, type JobsState } from "./contract.ts";
 import { type Harness, look, runAt } from "./machine.ts";
 import { publish } from "./publish.ts";
 import { durationText, parseStart, REMOVE_SCRIPT, START_SCRIPT, STOP_SCRIPT } from "./remote.ts";
+import { WINDOWS_START, WINDOWS_STOP } from "./windows.ts";
 
 /** What the agents are told about the tools, in every request. */
 export const GUIDANCE = [
@@ -75,6 +76,13 @@ async function change(api: Api, context: never, id: string, patch: (job: Job) =>
 	return found;
 }
 
+/** Let the tool report a racing exit. A hold expires even if the call is interrupted. */
+async function holdExit(api: Api, context: never, id: string, until: number) {
+	await change(api, context, id, (entry) => {
+		entry.waitingUntil = Math.max(entry.waitingUntil ?? 0, until);
+	});
+}
+
 async function jobOf(api: Api, context: never, id: string): Promise<Job | undefined> {
 	return (await api.snapshot(JobsDoc, api.conversationId, context))?.jobs.find((job) => job.id === id);
 }
@@ -87,6 +95,7 @@ async function refreshed(harness: Harness, api: Api, context: never, job: Job, r
 	const { snapshot } = seen;
 	// Gone without an exit code may be the wrapper still writing it: the watcher settles that, a moment later.
 	if (snapshot.state === "gone") return job;
+	if (snapshot.state === "stopped") return { ...job, status: "stopped", endedAt: api.now() };
 	const now = api.now();
 	const ended: Job = { ...job, status: "exited", exitCode: snapshot.exitCode ?? -1, endedAt: now };
 	// Recording the exit is the watcher's, with its message; a tool records it only when it tells the model itself.
@@ -137,7 +146,6 @@ export function jobTools(harness: Harness, watch: unknown) {
 				| undefined;
 			if (location === undefined) return answer("job_start: this conversation works on no machine.", { ok: false });
 			const cwd = typeof args.cwd === "string" && args.cwd !== "" ? args.cwd : location.folder;
-			if (!cwd.startsWith("/")) return answer("job_start: `cwd` must be a full path.", { ok: false });
 			const notify = typeof args.notify === "string" && args.notify !== "" ? args.notify : undefined;
 			const name = typeof args.name === "string" && args.name.trim() !== "" ? args.name.trim().slice(0, 60) : undefined;
 
@@ -151,7 +159,13 @@ export function jobTools(harness: Harness, watch: unknown) {
 				doc.nextId += 1;
 			}, context);
 
-			const ran = await runAt(harness, location, START_SCRIPT, { JOB_TOKEN: token, JOB_ID: id, JOB_CMD: command, JOB_CWD: cwd }, context);
+			const ran = await runAt(
+				harness,
+				location,
+				{ windows: WINDOWS_START, posix: START_SCRIPT },
+				{ JOB_TOKEN: token, JOB_ID: id, JOB_CMD: command, JOB_CWD: cwd },
+				context,
+			);
 			const started = ran.ok ? parseStart(ran.output) : undefined;
 			if (started === undefined) {
 				const why = ran.ok ? `the machine answered exit code ${ran.exitCode}` : ran.error;
@@ -260,7 +274,7 @@ export function jobTools(harness: Harness, watch: unknown) {
 				return asked.map((id) => doc?.jobs.find((job) => job.id === id)).filter((job): job is Job => job !== undefined);
 			};
 			// Said before waiting, so a watcher that sees an exit meanwhile leaves the telling to this call.
-			for (const id of asked) await change(api, context, id, (entry) => void (entry.waitingUntil = deadline + 5000));
+			for (const id of asked) await holdExit(api, context, id, deadline + 5000);
 			let found = await jobs();
 			const unknown = asked.filter((id) => !found.some((job) => job.id === id));
 			const ended = (list: Job[]) => {
@@ -276,10 +290,12 @@ export function jobTools(harness: Harness, watch: unknown) {
 			for (const job of found) {
 				await change(api, context, job.id, (entry) => {
 					if (job.status !== "running") entry.reported = true;
-					delete entry.waitingUntil;
+					if (entry.waitingUntil === deadline + 5000) delete entry.waitingUntil;
 				});
 				const tail = await look(harness, job, { latest: TAIL_BYTES }, context, TAIL_BYTES);
-				parts.push(`${line(job, now)}${tail.ok && tail.snapshot.text.trim() !== "" ? `\n${tail.snapshot.text.trim()}` : ""}`);
+				parts.push(
+					`${line(job, now)}\ncwd: ${job.cwd}${tail.ok && tail.snapshot.text.trim() !== "" ? `\n${tail.snapshot.text.trim()}` : ""}`,
+				);
 			}
 			for (const id of unknown) parts.push(`${id}: unknown job`);
 			const timedOut = !ended(found);
@@ -291,7 +307,8 @@ export function jobTools(harness: Harness, watch: unknown) {
 	const stop = defineTool({
 		name: "job_stop",
 		direct: true,
-		description: "Stop a running background job and everything it started: SIGTERM, then SIGKILL after two seconds. A stopped job sends no wake message.",
+		description:
+			"Stop a running background job and everything it started: force-stop the Windows job tree, or SIGTERM then SIGKILL on POSIX. A stopped job sends no wake message.",
 		parameters: obj({ id: described(str(), "The job's id (job-1, job-2, ...).") }),
 		execute: async (args, rawApi, rawContext) => {
 			const api = rawApi as unknown as Api;
@@ -300,16 +317,29 @@ export function jobTools(harness: Harness, watch: unknown) {
 			const known = await jobOf(api, context, id);
 			if (known === undefined) return answer(`Unknown job ${id}. job_list lists the jobs.`, { ok: false });
 			const job = await refreshed(harness, api, context, known, true);
+			if (job.status === "lost")
+				return answer(`job_stop: lost ${id}; cannot confirm termination.`, { ok: false, id });
 			if (job.status !== "running") return answer(`${job.id} already ended: ${stateText(job)}.`, { ok: true, id, status: job.status });
+			// Cover the POSIX grace period without claiming success before the reply.
+			await holdExit(api, context, id, api.now() + 10_000);
+			const ran = await runAt(
+				harness,
+				job.location,
+				{ windows: WINDOWS_STOP, posix: STOP_SCRIPT },
+				{ JOB_DIR: job.dir, JOB_PID: String(job.pid), JOB_CWD: job.cwd },
+				context,
+			);
+			if (!ran.ok || ran.exitCode !== 0) {
+				const why = ran.ok ? "the machine did not confirm termination" : ran.error;
+				return answer(`job_stop: could not confirm stopping ${id}: ${why}.`, { ok: false, id });
+			}
 			const now = api.now();
-			// Marked before the signal, so the watcher that sees it gone sends no message.
 			await change(api, context, id, (entry) => {
+				delete entry.waitingUntil;
 				entry.status = "stopped";
 				entry.endedAt = now;
 			});
 			await tell(api, context);
-			const ran = await runAt(harness, job.location, STOP_SCRIPT, { JOB_PID: String(job.pid) }, context);
-			if (!ran.ok) return answer(`job_stop: marked ${id} stopped, but its machine could not be reached to stop it: ${ran.error}.`, { ok: false, id });
 			return answer(`Stopped ${id} after ${durationText(now - job.startedAt)}: ${job.command}`, { ok: true, id, status: "stopped" });
 		},
 	});
